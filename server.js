@@ -35,14 +35,14 @@ function removeSeat(key, room, i) {
 }
 function joined(ws, room, i, key) {
   const s = room.seats[i]; bind(ws, key, room, i);
-  send(ws, { t: 'joined', room: room.name, player: i + 1, token: s.token, n: count(room) });
+  send(ws, { t: 'joined', room: room.name, player: i + 1, token: s.token, n: count(room), st: room.startAt || 0 });
 }
 function seatIn(ws, key, room, name, rid) {
-  const i = room.seats[0] ? 1 : 0, s = mkSeat(name, rid);
+  const i = room.seats[0] ? 1 : 0, s = mkSeat(name, rid), o = room.seats[1 - i];
   room.seats[i] = s; ridIdx.set(rid, { key, i });
+  if (o) room.startAt = now() + 700; // iki taraf ayni sunucu aninda baslar
   joined(ws, room, i, key);
-  const o = room.seats[1 - i];
-  if (o) push(o, { t: 'r', n: count(room), closed: false });
+  if (o) push(o, { t: 'r', n: 2, closed: false, st: room.startAt });
 }
 const err = (ws, code) => send(ws, { t: 'err', code });
 
@@ -50,7 +50,7 @@ function handle(ws, o) {
   if (!o || typeof o !== 'object') return;
   const op = o.op, c = ws.ctx, room = c && rooms.get(c.key), seat = room && room.seats[c.i];
   if (seat) seat.last = now();
-  if (op === 'ping') return send(ws, { t: 'pong' });
+  if (op === 'ping') return send(ws, { t: 'pong', c: o.c, s: now() });
   if (op === 'auto' || op === 'create' || op === 'join') {
     const rid = clean(o.rid, 40), name = clean(o.user, 32) || 'player';
     if (!rid) return err(ws, 'bad');
@@ -94,7 +94,12 @@ function handle(ws, o) {
   if (op === 'm' || op === 's') {
     const v = clean(o.v, 64), other = room.seats[1 - c.i];
     if (v === '' || !other) return;
-    push(other, { t: op, p: c.i + 1, v });
+    const ev = { t: op, p: c.i + 1, v, ts: now() }; // iki tarafa da ayni sirayla + sunucu zamani
+    push(seat, Object.assign({}, ev)); push(other, ev);
+  }
+  if (op === 'k') { // son-deger durumu (kule cani vb.)
+    const other = room.seats[1 - c.i], key = clean(o.key, 16), v = clean(o.v, 32);
+    if (other && key) push(other, { t: 'k', key, v });
   }
 }
 
